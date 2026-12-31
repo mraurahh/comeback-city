@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="My City"><style>body{margin:0}[hidden]{display:none!important}</style></head><body>
+<title>Comeback City</title>
+<meta name="claude:search" content="A personal habit game where ticking daily habits and finishing focus sessions earns coins that build a night-time city skyline. Includes streaks and a focus timer.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<style>
+/* single column: city, habits, timer, shop */
+:root{--bg:#eef1f8;--card:#fff;--fg:#171c33;--mut:#5a6180;--line:#d5daea;--acc:#3b49df;--on:#fff;--sky1:#141a3d;--sky2:#4a3f7a;--lit:#ffd166}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1022;--card:#171b35;--fg:#eceefa;--mut:#a3a9c8;--line:#2b3157;--acc:#8f9bff;--on:#0d1022;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d1022;--card:#171b35;--fg:#eceefa;--mut:#a3a9c8;--line:#2b3157;--acc:#8f9bff;--on:#0d1022;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.45 Inter,system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 32px;display:flex;flex-direction:column;gap:20px}
+h1,h2,.big{font-family:"Space Grotesk",system-ui,sans-serif;margin:0}
+h1{font-size:26px}h2{font-size:18px;margin-bottom:8px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.coins{font-weight:600;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:4px 12px;font-variant-numeric:tabular-nums}
+#sky{width:100%;display:block;border-radius:12px}
+p{margin:6px 0 0;color:var(--mut)}
+button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+.list{display:flex;flex-direction:column;gap:8px}
+.habit{display:flex;justify-content:space-between;gap:10px;text-align:left}
+.habit small{color:var(--mut);white-space:nowrap}
+.habit[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.habit[aria-pressed="true"] small{color:var(--on)}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>button{flex:1}
+.big{font-size:48px;text-align:center;font-variant-numeric:tabular-nums}
+.shop{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+</style>
+<main>
+<header><h1>Comeback City</h1><span class="coins" id="coins">…</span></header>
+<section><svg id="sky" viewBox="0 0 400 200" role="img" aria-label="Your city"></svg><p id="status" role="status">Loading your city…</p></section>
+<section><h2>Today</h2><div class="list" id="habits"></div></section>
+<section><h2>Focus timer</h2><div class="big" id="clock">25:00</div>
+<div class="row" id="starts"><button data-m="10">10 min</button><button data-m="25">25 min</button><button data-m="50">50 min</button></div>
+<div class="row"><button id="stop" hidden>Cancel timer</button></div>
+<p>Each finished minute earns 1 coin.</p></section>
+<section><h2>Build your city</h2><div class="shop" id="shop"></div></section>
+</main>
+<script>
+const HABITS=["Stay clean","Work out","Journal for 5–10 min","Work on side hustle","Learn a high-income skill"];
+const ITEMS=[["House",30,34,34],["Shop",60,42,48],["Gym",100,46,66],["Office",160,38,96],["Tower",250,32,132],["Skyscraper",400,40,168]];
+const $=id=>document.getElementById(id);
+let S={days:{},focus:0,built:[]},ref=null,ready=false,saving=false,dirty=false,note="";
+const key=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const today=()=>key(new Date());
+const coins=()=>Object.values(S.days).reduce((n,a)=>n+a.length*10,0)+S.focus-S.built.reduce((n,i)=>n+ITEMS[i][1],0);
+function streak(i){let d=new Date(),n=0;const has=()=>(S.days[key(d)]||[]).includes(i);if(!has())d.setDate(d.getDate()-1);while(has()){n++;d.setDate(d.getDate()-1)}return n}
+async function save(){
+  try{localStorage.setItem("city",JSON.stringify(S))}catch(e){}
+  if(!ref)return;dirty=true;if(saving)return;saving=true;
+  while(dirty){dirty=false;try{await ref.set(JSON.parse(JSON.stringify(S)));note=""}catch(e){note="Couldn't save online. Your last change is only in this browser."}}
+  saving=false;render();
+}
+function draw(){
+  let s='<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--sky1)"/><stop offset="1" style="stop-color:var(--sky2)"/></linearGradient></defs><rect width="400" height="200" fill="url(#g)"/><circle cx="360" cy="30" r="13" fill="#f4f1ff"/>';
+  let x=8,row=0;
+  S.built.forEach(i=>{const[,,w,h]=ITEMS[i];if(x+w>392){row++;x=8+(row%2)*18}
+    s+=`<rect x="${x}" y="${188-h}" width="${w}" height="${h}" fill="${row%2?"#2b2f5e":"#0b0e24"}" stroke="#6a6fb0"/>`;
+    for(let y=196-h;y<178;y+=14)for(let a=x+6;a<x+w-8;a+=12)s+=`<rect x="${a}" y="${y}" width="6" height="7" fill="#ffd166"/>`;
+    x+=w+4});
+  s+='<rect y="188" width="400" height="12" fill="#05060f"/>';
+  if(!S.built.length)s+='<text x="200" y="120" text-anchor="middle" fill="#f4f1ff" font-size="15">Empty lot. 3 habits buys your first house.</text>';
+  $("sky").innerHTML=s;
+}
+function render(){
+  const done=S.days[today()]||[];
+  $("coins").textContent=coins()+" coins";
+  $("status").textContent=!ready?"Loading your city…":note||`${done.length} of ${HABITS.length} done today. Buildings: ${S.built.length}.`;
+  $("habits").replaceChildren(...HABITS.map((h,i)=>{const b=document.createElement("button"),on=done.includes(i);b.className="habit";b.setAttribute("aria-pressed",on);b.disabled=!ready;
+    const a=document.createElement("span"),c=document.createElement("small");a.textContent=(on?"✓ ":"")+h;c.textContent=streak(i)+" day streak";b.append(a,c);
+    b.onclick=()=>{const k=today(),l=(S.days[k]||[]).slice(),j=l.indexOf(i);if(j<0)l.push(i);else{if(coins()<10){note="Those coins are already spent, so this tick stays.";return render()}l.splice(j,1)}S.days[k]=l;note="";render();save()};return b}));
+  $("shop").replaceChildren(...ITEMS.map(([n,p],i)=>{const b=document.createElement("button");b.textContent=`${n} · ${p}`;b.disabled=!ready||coins()<p;b.onclick=()=>{if(coins()<p)return;S.built.push(i);note="";render();save()};return b}));
+  draw();
+}
+let T=null;try{T=JSON.parse(localStorage.getItem("cityTimer"))}catch(e){}
+const setT=v=>{T=v;try{localStorage.setItem("cityTimer",JSON.stringify(v))}catch(e){}};
+function tick(){
+  let left=T?Math.ceil((T.end-Date.now())/1000):1500;
+  if(T&&left<=0&&ready){S.focus+=T.m;note=`Session done. +${T.m} coins.`;setT(null);left=1500;render();save()}
+  left=Math.max(0,left);
+  $("clock").textContent=Math.floor(left/60)+":"+String(left%60).padStart(2,"0");
+  $("starts").hidden=!!T;$("stop").hidden=!T;
+}
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{const m=+b.dataset.m;setT({m,end:Date.now()+m*60000});tick()});
+$("stop").onclick=()=>{setT(null);tick()};
+let shown=today();setInterval(()=>{tick();if(today()!==shown){shown=today();render()}},500);
+(async()=>{
+  const local=()=>{try{const v=JSON.parse(localStorage.getItem("city"));if(v)S=v}catch(e){}};
+  try{
+    const db=await window.claude?.use("db"),user=await window.claude?.use("user"),id=await user?.id();
+    if(db&&id){const r=db.collection("data/users/"+id).doc("city");
+      const snap=await Promise.race([r.get(),new Promise((_,no)=>setTimeout(no,10000))]);
+      ref=r;if(snap.exists)S={...S,...JSON.parse(JSON.stringify(snap.data()))}}
+    else{local();note="Saving in this browser only."}
+  }catch(e){local();note="Couldn't load online data. Changes stay in this browser."}
+  ready=true;render();tick();
+})();
+render();tick();
+</script>
+</body></html>
